@@ -41,7 +41,7 @@ Skill 是供代理执行的工作流程，需要代理具备读取文件、联�
 ## 运行环境
 
 - Python 3.10+；本次在 Windows / Python 3.12 验证。
-- 基础依赖：Matplotlib、openpyxl（读取 XLSX）。
+- 基础依赖：Matplotlib、openpyxl（读取 XLSX）、pypdf（检查 PDF 页尺寸）。
 - Inkscape：需另行安装，用于 SVG 到 PDF/PNG 的导出。
 - Origin：可选，仅 Windows 且作者明确要求时使用，另需 pywin32 和可用的 Origin 授权。
 
@@ -79,6 +79,14 @@ python paper-figure-workflow/scripts/figure_workflow.py draft examples/figure-sp
 
 ![合成数据技术示例](examples/preview.png)
 
+还提供一套 [Nature 主刊参考设计示例](examples/cns-reference/README.md)：包含实际论文与图号、逐项设计拆解、合成计数、可执行源码及 SVG/PDF/PNG。原图仅链接来源，全部示例计数均为合成数据。重建命令：
+
+```sh
+python -B examples/cns-reference/render.py --out runs/cns-example
+```
+
+![Nature 参考设计的合成数据示例](examples/cns-reference/preview.png)
+
 **只有实际查看并确认草稿后，才执行下面的确认与正式绘图命令。** 示例中的确认文字须替换为真实确认内容，CLI 本身无法验证输入者身份。
 
 ```sh
@@ -97,6 +105,8 @@ python paper-figure-workflow/scripts/figure_workflow.py export runs/demo-python/
 - 确认记录绑定配置、数据、参考表、当前 CLI 源码及可选 `code_dependencies`；正式绘图前还会重新核查已确认的草稿清单和文件。修改相关内容后须重新生成并确认，旧版记录不直接兼容。
 - 如需额外分析/绘图脚本参与版本检查，在配置中填写 `code_dependencies`。正式输出会附带源码与数据副本；复现时还应使用相同依赖版本。不要删除仍供确认记录引用的草稿目录。
 - Origin 不保证实现 Python 扩展样式参数；需要时用专用脚本并重新确认实际外观。
+- Python 绘图在生成前检查指定字体及标签字形，缺少字体/字形时报错；`font-check.json` 记录字体名称与哈希，确认记录也绑定字体文件版本。中文标签须选择当前机器已安装且支持中文的字体。
+- Inkscape 导出产生 `export-check.json`，记录实际 Inkscape 版本，并以 SVG 的物理尺寸核对 PDF 页尺寸和 PNG 像素数。PDF 容差0.25 mm、PNG 容差1像素；百分比 SVG 尺寸需先转换为明确版面尺寸。尺寸通过不能代替人工视觉检查。
 
 ## 验证
 
@@ -104,7 +114,11 @@ python paper-figure-workflow/scripts/figure_workflow.py export runs/demo-python/
 python -B -m unittest discover -s tests -v
 ```
 
-测试只使用合成数据，在 `validation-runs/` 下保留独立运行目录，不删除文件、不联网、不启动 Origin。覆盖代码/数据变动后的确认失效、草稿篡改、路径查找及基本渲染。Inkscape 实际导出需另行安装后验证。尚未声明完成 macOS/Linux 真机验证。
+测试只使用合成数据，在 `validation-runs/` 下保留独立运行目录，不删除文件、不联网、不启动 Origin。覆盖代码/数据变动后的确认失效、草稿篡改、路径查找、字体字形、导出尺寸及基本渲染。Inkscape 实际导出需另行安装后验证。
+
+已提供 [.github/workflows/tests.yml](.github/workflows/tests.yml)，在 push、pull request 或手动触发时，对 Windows/Ubuntu、Python 3.10/3.12 运行上述测试并绘制 Nature 参考示例。工作流仅申请仓库读取权限，不部署、不发布。上传配置后应查看仓库 Actions 页的实际结果；配置存在不代表云端测试已经通过。本次本地验证为 Windows/Python 3.12，macOS 尚未实测；CI 不覆盖 Origin 和 Inkscape 真正导出。
+
+网页上传时请确认根目录的 `.gitignore` 以及 `.github/workflows/tests.yml` 均已上传；只上传普通可见目录可能漏掉以点开头的项目。
 
 ## 开源与数据
 

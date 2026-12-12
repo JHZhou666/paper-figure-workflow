@@ -98,6 +98,7 @@ python scripts/figure_workflow.py origin figure-spec.json --approval runs/approv
 
 每条命令拒绝覆盖已有输出。`approve` 将批准绑定到配置、数据、参考表、当前 CLI 源码、可选 code_dependencies 及草稿文件 SHA256；正式绘图会重新核查草稿清单及各文件。旧版确认缺少代码指纹或草稿路径时须重新生成并确认。此机制不能替代真实用户授权，确认记录引用的草稿目录须保留；input-approval.json 是原确认记录的归档，不是迁移到其他位置后的自动批准。
 导出后检查 `manifest.json`；脚本记录尺寸、文本/路径/栅格对象数量，但不宣称已完成视觉审查。
+Python 图的 `font-check.json` 记录实际字体及字形检查结果，字体文件哈希参与确认指纹；字体或所需字形缺失时拒绝继续，需修改字体并重新确认。Inkscape 导出额外保存 `export-check.json`，包含工具版本及 SVG/PDF/PNG 尺寸一致性检查（PDF 0.25 mm、PNG 1像素容差）。这些技术检查不能替代人工视觉审查。
 交付时提供实际执行的 Python 绘图/分析代码、数据映射、配置和依赖版本，注明工作目录、Python 可执行文件以及完整复现命令。
 内置脚本的输出目录含 `workflow-source.py`、`input-data.*` 和调整为相对路径的 `figure-spec.json`。可从该目录加载源码中的 `load_spec` 与 `python_figure` 重新渲染到新目录；这属于重现已交付图，若修改配置或数据，按新版本重新确认。
 需要额外统计分析或复杂拼版时，另保存实际执行的任务脚本，不声称通用 CLI 已实现这些统计方法或全部拼版操作。

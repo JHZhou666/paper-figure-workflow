@@ -126,6 +126,30 @@ class WorkflowChecks(unittest.TestCase):
         self.assertEqual(ax.get_title(), '')
         plt.close(figure)
 
+    def test_font_preflight_rejects_missing_family_and_glyphs(self):
+        with self.assertRaises(ValueError):
+            workflow.check_font('MissingFont-' + uuid.uuid4().hex, ['Label'])
+        with self.assertRaises(ValueError):
+            workflow.check_font('DejaVu Sans', ['故障诊断'])
+        report = workflow.check_font('DejaVu Sans', ['Label 123'])
+        self.assertEqual(report['missing_glyphs'], [])
+        self.assertEqual(len(report['font_sha256']), 64)
+
+    def test_export_dimensions_reject_changed_svg_page(self):
+        spec, groups, _ = workflow.load_spec(self.spec)
+        workflow.python_figure(spec, groups, self.case, True)
+        report = workflow.check_export_dimensions(self.case / 'figure.svg', self.case / 'figure.pdf', self.case / 'figure.png', 300)
+        self.assertTrue(report['passed'])
+        svg = ET.parse(self.case / 'figure.svg')
+        svg.getroot().set('width', '150mm')
+        altered = self.case / 'wrong-page.svg'
+        svg.write(altered, encoding='utf-8', xml_declaration=True)
+        with self.assertRaises(ValueError):
+            workflow.check_export_dimensions(altered, self.case / 'figure.pdf', self.case / 'figure.png', 300)
+        svg.getroot().set('width', '100%')
+        with self.assertRaises(ValueError):
+            workflow.svg_size_mm(svg.getroot())
+
 
 if __name__ == '__main__':
     unittest.main()

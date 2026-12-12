@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import struct
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,6 +51,57 @@ def resolve_inkscape(explicit: str | None = None) -> str:
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_font(family: str, texts: list[str]) -> dict:
+    """Refuse silent family substitution and missing glyphs in visible labels."""
+    from matplotlib import font_manager, ft2font
+    try:
+        path = Path(font_manager.findfont(font_manager.FontProperties(family=[family]), fallback_to_default=False))
+    except ValueError as error:
+        raise ValueError(f'未找到字体 {family}；请安装字体或修改 style.font 后重新确认。') from error
+    glyphs = ft2font.FT2Font(str(path)).get_charmap()
+    missing = sorted({char for text in texts for char in text if not char.isspace() and ord(char) not in glyphs})
+    if missing:
+        raise ValueError(f'字体 {family} 缺少所需字形：' + ' '.join(missing[:20]) + '；请选择支持这些字符的字体。')
+    return {'requested_family': family, 'resolved_family': font_manager.FontProperties(fname=str(path)).get_name(),
+            'font_file': path.name, 'font_sha256': digest(path), 'missing_glyphs': []}
+
+
+def svg_size_mm(root: ET.Element) -> tuple[float, float]:
+    factors = {'mm': 1, 'cm': 10, 'in': 25.4, 'pt': 25.4 / 72, 'pc': 25.4 / 6, 'px': 25.4 / 96, '': 25.4 / 96}
+    values = []
+    for name in ('width', 'height'):
+        match = re.fullmatch(r'\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(mm|cm|in|pt|pc|px)?\s*', root.get(name, ''))
+        if not match or float(match[1]) <= 0:
+            raise ValueError('SVG 必须指定正数 width/height 及可解析物理单位；百分比尺寸须先完成版面设置。')
+        values.append(float(match[1]) * factors[match[2] or ''])
+    return tuple(values)
+
+
+def check_export_dimensions(source: Path, pdf: Path, png: Path, dpi: int) -> dict:
+    from pypdf import PdfReader
+    width_mm, height_mm = svg_size_mm(ET.parse(source).getroot())
+    reader = PdfReader(pdf)
+    if len(reader.pages) != 1:
+        raise ValueError('单张 SVG 导出结果应为一页 PDF。')
+    page = reader.pages[0]
+    actual_mm = [float(page.mediabox.width) * 25.4 / 72, float(page.mediabox.height) * 25.4 / 72]
+    if page.rotation % 180:
+        actual_mm.reverse()
+    with png.open('rb') as stream:
+        header = stream.read(24)
+    if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
+        raise ValueError('导出文件不是有效的 PNG。')
+    pixels = list(struct.unpack('>II', header[16:24]))
+    expected_px = [size / 25.4 * dpi for size in (width_mm, height_mm)]
+    passed = all(abs(a - b) <= .25 for a, b in zip(actual_mm, (width_mm, height_mm))) and all(abs(a - b) <= 1 for a, b in zip(pixels, expected_px))
+    report = {'svg_size_mm': [width_mm, height_mm], 'pdf_size_mm': actual_mm,
+              'png_pixels': pixels, 'expected_png_pixels': expected_px, 'dpi': dpi,
+              'pdf_tolerance_mm': .25, 'png_tolerance_px': 1, 'passed': passed}
+    if not passed:
+        raise ValueError('SVG/PDF/PNG 导出尺寸不一致：' + json.dumps(report, ensure_ascii=False))
+    return report
 
 
 def write_json(path: Path, value: object) -> None:
@@ -201,6 +253,10 @@ def load_spec(path: Path) -> tuple[dict, list[dict], dict]:
         raise ValueError('须提供 X/Y 标签并核实单位。')
     fingerprints = {'spec_sha256': digest(path), 'data_sha256': digest(source),
                     'renderer_sha256': digest(Path(__file__))}
+    visible_text = [str(spec['labels']['x']), str(spec['labels']['y']), '0123456789.−']
+    if len(groups) > 1 and style.get('legend_location', 'best') != 'none':
+        visible_text.extend(group['name'] for group in groups.values())
+    fingerprints['font_sha256'] = check_font(style['font'], visible_text)['font_sha256']
     dependencies = spec.get('code_dependencies', [])
     if not isinstance(dependencies, list) or any(not isinstance(item, str) or not item for item in dependencies):
         raise ValueError('code_dependencies 须为分析/绘图脚本路径列表。')
@@ -258,6 +314,10 @@ def python_figure(spec: dict, groups: list[dict], out: Path, draft: bool) -> Non
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     style = spec['style']
+    texts = [str(spec['labels']['x']), str(spec['labels']['y']), '0123456789.−']
+    if len(groups) > 1 and style.get('legend_location', 'best') != 'none':
+        texts.extend(group['name'] for group in groups)
+    font_check = check_font(style['font'], texts)
     plt.rcParams.update({'font.family': style['font'], 'font.size': style['font_pt'], 'svg.fonttype': 'none', 'pdf.fonttype': 42})
     figure, ax = plt.subplots(figsize=(style['width_mm'] / 25.4, style['height_mm'] / 25.4),
                               layout=None if style.get('margins') else 'constrained')
@@ -286,11 +346,12 @@ def python_figure(spec: dict, groups: list[dict], out: Path, draft: bool) -> Non
     figure.savefig(out / 'figure.png', dpi=300)
     figure.savefig(out / 'figure.pdf')
     plt.close(figure)
+    write_json(out / 'font-check.json', font_check)
 
 
 def manifest(out: Path, stage: str, fingerprints: dict | None = None) -> None:
     versions = {}
-    for name in ('matplotlib', 'numpy', 'openpyxl', 'pywin32', 'Pillow', 'contourpy', 'fonttools', 'cycler', 'kiwisolver', 'packaging', 'pyparsing', 'python-dateutil', 'six', 'et_xmlfile'):
+    for name in ('matplotlib', 'numpy', 'openpyxl', 'pypdf', 'pywin32', 'Pillow', 'contourpy', 'fonttools', 'cycler', 'kiwisolver', 'packaging', 'pyparsing', 'python-dateutil', 'six', 'et_xmlfile'):
         try:
             versions[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -395,6 +456,8 @@ def export_svg(source: Path, out: Path, binary: str, dpi: int) -> None:
     if source.suffix.lower() != '.svg':
         raise ValueError('请提供已完成拼版的 SVG。')
     root = ET.parse(source).getroot()
+    svg_size_mm(root)
+    version = subprocess.check_output([binary, '--version'], text=True, encoding='utf-8', errors='replace', timeout=20).strip()
     counts = {kind: sum(1 for node in root.iter() if node.tag.rsplit('}', 1)[-1] == kind)
               for kind in ('path', 'text', 'image', 'use')}
     if not counts['path'] and not any(node.tag.rsplit('}', 1)[-1] in {'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon'} for node in root.iter()):
@@ -419,6 +482,9 @@ def export_svg(source: Path, out: Path, binary: str, dpi: int) -> None:
                'possible_demo_watermark': possible_demo_watermark(root),
                'text_editability': 'live text present' if counts['text'] else 'no live text detected',
                'visual_review': 'pending'})
+    dimensions = check_export_dimensions(out / 'figure.svg', out / 'figure.pdf', out / 'figure.png', dpi)
+    write_json(out / 'export-check.json', {'inkscape_version': version, 'dimensions': dimensions,
+               'visual_review': 'pending', 'note': '尺寸一致不等于布局、字体及科学表达已通过人工检查。'})
 
 
 def main() -> None:
