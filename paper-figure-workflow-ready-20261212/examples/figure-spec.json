@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "context": {"field": "合成数据技术示例", "question": "演示分组数据、误差列与配置渲染，不作科学推断"},
+  "data": {"path": "measurements.csv", "x": "time", "y": "response", "group": "group", "y_error": "sd", "error_definition": "合成 SD 数值，仅用于演示，不由重复实验估计"},
+  "chart": "line-symbol",
+  "labels": {"x": "Time (a.u.)", "y": "Response (a.u.)"},
+  "style": {
+    "width_mm": 100, "height_mm": 75, "font": "DejaVu Sans", "font_pt": 8,
+    "line_pt": 1, "colors": ["#0072B2", "#D55E00"], "markers": ["o", "s"],
+    "marker_size_pt": 3.5, "capsize_pt": 2, "legend_location": "upper left",
+    "legend_columns": 1, "tick_font_pt": 7, "axis_line_pt": 0.6,
+    "xlim": [-0.15, 4.15], "ylim": [0, 0.9], "xticks": [0, 1, 2, 3, 4], "yticks": [0, 0.3, 0.6, 0.9],
+    "visible_spines": ["left", "bottom"]
+  },
+  "references": {"custom": true, "selection": "维护者为合成数据技术示例指定自定义样式；真实论文任务仍须执行参考图选择"},
+  "style_reference_map": [{"figure_id": "synthetic-example", "custom_design": "100×75 mm，蓝橙分组、圆形/方形、左上图例；技术示例，不宣称 CNS 风格", "review_status": "pending"}],
+  "sample_review": {"status": "pending", "author_message": null},
+  "visual_review": {"status": "pending", "checked_files": [], "findings": []}
+}
