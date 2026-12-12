@@ -1,13 +1,13 @@
-# 本机配置（2026-12-11 探测）
+# 环境配置与迁移
 
-- Python：`D:\Software\Python\python.exe`，3.12.0。
-- Inkscape：`D:\Software\Inkscape\bin\inkscape.com`，1.4.4，命令行验证通过。
-- Origin：`D:\Software\Origin\Origin64.exe`，Origin2025b，10.25.212。
-- Origin COM：`Origin.Application` 已注册。使用多实例类创建自己的工程，避免共享实例。
-- 已有 matplotlib、numpy、pandas、openpyxl、pywin32、Pillow、PyMuPDF。
-- `python` 命令当前可能指向 Windows 应用商店占位程序，`py` 启动器未找到运行时，因此优先明确指定上述 python.exe。
-- 外部 Python 尚未安装 `originpro`；内置脚本直接使用 pywin32 COM，不要求安装此依赖。
-- 2026-12-11 合成数据验证：COM 写入、回读、OPJU/SVG 保存已成功；导出图出现重复 demo 水印，当前 Origin 授权状态需作者确认。水印未作移除处理；正式图可先使用 Python 路线。
+要求 Python 3.10+。基础依赖是 matplotlib 与 openpyxl；仓库根目录的 requirements.txt 声明兼容范围，不代表其他机器已经安装。使用虚拟环境并运行 `python -m pip install -r requirements.txt`，不自动改全局环境。
 
-路径用于当前机器的执行提示；脚本支持命令行指定 Inkscape 路径。
-新机器必须重新运行 doctor，不自动安装包或改全局 PATH/Origin 注册表。
+安装 Skill 文件夹本身不自动安装依赖。只下载了 Skill 的使用者，也可在独立环境运行 `python -m pip install "matplotlib>=3.8,<4" "openpyxl>=3.1,<4"`。记录每个实际任务的 Python、依赖版本及复现命令。
+
+Inkscape 需单独安装。运行 `python scripts/figure_workflow.py doctor` 检查环境；`doctor` 与 `export` 共用查找逻辑：命令行 `--inkscape`、`INKSCAPE_PATH` 环境变量、PATH、标准安装位置。自定义安装位置须显式配置；设置了无效路径时会报错。不要把维护者的磁盘路径当作用户默认路径。
+
+Origin 仅 Windows 可选，作者明确要求时才使用。需安装 pywin32，并保证本机 Origin 正常授权、`Origin.Application` COM 可用；只用 Python 路线不需要 Origin 或 originpro。`doctor` 不会启动 Origin，不会自动安装软件或改 PATH/注册表。
+
+字体必须在当前环境可用。英文技术示例使用 Matplotlib 自带的 DejaVu Sans；论文中的中文标签应选择已安装且包含中文字形的字体，并查看导出成品，不能依赖静默字体替代。
+
+维护验证环境为 Windows / Python 3.12；其他平台按实际检测和验证结果记录，不能将标准路径支持等同于已完成真机测试。本文件不记录个人研究数据、磁盘目录或授权状态。

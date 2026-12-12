@@ -8,8 +8,10 @@ import argparse
 import csv
 import hashlib
 import importlib.util
+import importlib.metadata
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -17,6 +19,33 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 import xml.etree.ElementTree as ET
+
+
+def resolve_inkscape(explicit: str | None = None) -> str:
+    """Use an explicit setting first, then PATH and standard install locations."""
+    configured = explicit or os.environ.get('INKSCAPE_PATH')
+    if configured:
+        expanded = os.path.expandvars(os.path.expanduser(configured))
+        found = shutil.which(expanded)
+        if found:
+            return str(Path(found).resolve())
+        if Path(expanded).is_file():
+            return str(Path(expanded).resolve())
+        raise FileNotFoundError('指定的 Inkscape 不存在；请检查 --inkscape 或 INKSCAPE_PATH。')
+    for name in ('inkscape', 'inkscape.com', 'inkscape.exe'):
+        found = shutil.which(name)
+        if found:
+            return str(Path(found).resolve())
+    candidates = [Path('/Applications/Inkscape.app/Contents/MacOS/inkscape')]
+    if sys.platform == 'win32':
+        for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
+            if os.environ.get(variable):
+                candidates.extend(Path(os.environ[variable]) / 'Inkscape' / 'bin' / name
+                                  for name in ('inkscape.com', 'inkscape.exe'))
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    raise FileNotFoundError('未找到 Inkscape。请安装并加入 PATH，或使用 --inkscape / INKSCAPE_PATH 指定可执行文件。')
 
 
 def digest(path: Path) -> str:
@@ -125,11 +154,40 @@ def load_spec(path: Path) -> tuple[dict, list[dict], dict]:
         raise ValueError('颜色须为 #RRGGBB。')
     if len(groups) > len(colors):
         raise ValueError('配色数量少于分组数量，请先为每组指定颜色。')
+    for key in ('marker_size_pt', 'capsize_pt'):
+        if key in style and finite_number(style[key]) < 0:
+            raise ValueError(f'{key} 必须非负。')
+    for key in ('tick_font_pt', 'axis_line_pt'):
+        if key in style and finite_number(style[key]) <= 0:
+            raise ValueError(f'{key} 必须为正数。')
+    if style.get('legend_location', 'best') not in {'best', 'upper right', 'upper left', 'lower left', 'lower right', 'right', 'center left', 'center right', 'lower center', 'upper center', 'center', 'none'}:
+        raise ValueError('legend_location 不是支持的图例位置。')
+    if not isinstance(style.get('legend_columns', 1), int) or isinstance(style.get('legend_columns', 1), bool) or style.get('legend_columns', 1) < 1:
+        raise ValueError('legend_columns 必须是正整数。')
+    if style.get('linestyle', '-') not in ('-', '--', '-.', ':', 'none'):
+        raise ValueError('linestyle 只支持 -、--、-.、:、none。')
+    if 'markers' in style and (not isinstance(style['markers'], list) or len(style['markers']) < len(groups)):
+        raise ValueError('markers 必须为覆盖全部分组的列表。')
+    markers = style.get('markers', [style.get('marker', 'o')])
+    if any(marker not in {'o', 's', '^', 'v', '<', '>', 'D', 'd', 'p', 'h', '*', '+', 'x', '.', 'none'} for marker in markers):
+        raise ValueError('marker/markers 包含不支持的点形。')
+    if not isinstance(style.get('visible_spines', ['left', 'bottom']), list) or any(s not in {'left', 'right', 'top', 'bottom'} for s in style.get('visible_spines', ['left', 'bottom'])):
+        raise ValueError('visible_spines 须为坐标轴边框名称列表。')
+    margins = style.get('margins')
+    if margins is not None:
+        if set(margins) != {'left', 'right', 'top', 'bottom'} or not (0 <= finite_number(margins['left']) < finite_number(margins['right']) <= 1 and 0 <= finite_number(margins['bottom']) < finite_number(margins['top']) <= 1):
+            raise ValueError('margins 必须给出 0–1 之间且递增的 left/right、bottom/top。')
     for group in groups.values():
         if spec['chart'] != 'scatter' and any(b <= a for a, b in zip(group['x'], group['x'][1:])):
             raise ValueError('折线每组 X 须严格递增；先向作者确认排序或重复点处理，脚本不擅自重排。')
         for axis in ('x', 'y'):
             limits = style.get(axis + 'lim')
+            ticks = style.get(axis + 'ticks')
+            if ticks is not None:
+                if not isinstance(ticks, list) or not ticks or any(finite_number(b) <= finite_number(a) for a, b in zip(ticks, ticks[1:])):
+                    raise ValueError('刻度须为非空严格递增列表。')
+                for tick in ticks:
+                    finite_number(tick)
             if limits is not None:
                 if len(limits) != 2 or finite_number(limits[0]) >= finite_number(limits[1]):
                     raise ValueError('坐标范围须为两个递增有限数。')
@@ -137,9 +195,17 @@ def load_spec(path: Path) -> tuple[dict, list[dict], dict]:
                 errors = group['error'] if axis == 'y' and group['error'] else [0] * len(values)
                 if any(value - error < limits[0] or value + error > limits[1] for value, error in zip(values, errors)):
                     raise ValueError('指定坐标范围会裁剪数据或误差线，请先与作者确认并调整。')
+                if ticks is not None and any(not limits[0] <= tick <= limits[1] for tick in ticks):
+                    raise ValueError('刻度不能超出指定坐标范围。')
     if not all(spec.get('labels', {}).get(key) for key in ('x', 'y')):
         raise ValueError('须提供 X/Y 标签并核实单位。')
-    fingerprints = {'spec_sha256': digest(path), 'data_sha256': digest(source)}
+    fingerprints = {'spec_sha256': digest(path), 'data_sha256': digest(source),
+                    'renderer_sha256': digest(Path(__file__))}
+    dependencies = spec.get('code_dependencies', [])
+    if not isinstance(dependencies, list) or any(not isinstance(item, str) or not item for item in dependencies):
+        raise ValueError('code_dependencies 须为分析/绘图脚本路径列表。')
+    if dependencies:
+        fingerprints['code_dependencies'] = {item: digest((path.parent / item).resolve()) for item in dependencies}
     refs = spec.get('references', {})
     if not refs.get('selection'):
         raise ValueError('需要作者的参考风格选择，或明确的自定义风格请求。')
@@ -164,8 +230,27 @@ def require_approval(spec_path: Path, approval_path: Path) -> tuple[dict, list[d
     spec, groups, fingerprints = load_spec(spec_path)
     approval = read_json(approval_path)
     if approval.get('fingerprints') != fingerprints or not approval.get('author_confirmation'):
-        raise ValueError('配置/数据/参考表已变化，或缺少作者确认。请重新生成草稿并确认。')
+        raise ValueError('配置/数据/参考表/绘图代码已变化，或缺少作者确认。请重新生成草稿并确认。')
+    if not approval.get('draft_manifest_path'):
+        raise ValueError('旧确认记录缺少草稿路径，请重新确认。')
+    draft_path = (approval_path.resolve().parent / approval['draft_manifest_path']).resolve()
+    if digest(draft_path) != approval.get('draft_manifest_sha256'):
+        raise ValueError('已确认的草稿清单发生变化。')
+    validate_draft(draft_path.parent, fingerprints)
     return spec, groups, fingerprints
+
+
+def validate_draft(draft_path: Path, fingerprints: dict) -> None:
+    draft_manifest = read_json(draft_path / 'manifest.json')
+    if draft_manifest.get('stage') != 'draft' or draft_manifest.get('fingerprints') != fingerprints:
+        raise ValueError('草稿不对应当前配置、数据和代码。')
+    names = {item['name'] for item in draft_manifest['files']}
+    if not {'figure.svg', 'figure.png', 'workflow-source.py'} <= names:
+        raise ValueError('草稿缺少必要图件或绘图源码。')
+    for file in draft_manifest['files']:
+        target = (draft_path / file['name']).resolve()
+        if not target.is_relative_to(draft_path.resolve()) or digest(target) != file['sha256']:
+            raise ValueError('草稿文件已变化，请重新生成并确认。')
 
 
 def python_figure(spec: dict, groups: list[dict], out: Path, draft: bool) -> None:
@@ -174,30 +259,45 @@ def python_figure(spec: dict, groups: list[dict], out: Path, draft: bool) -> Non
     import matplotlib.pyplot as plt
     style = spec['style']
     plt.rcParams.update({'font.family': style['font'], 'font.size': style['font_pt'], 'svg.fonttype': 'none', 'pdf.fonttype': 42})
-    figure, ax = plt.subplots(figsize=(style['width_mm'] / 25.4, style['height_mm'] / 25.4), layout='constrained')
+    figure, ax = plt.subplots(figsize=(style['width_mm'] / 25.4, style['height_mm'] / 25.4),
+                              layout=None if style.get('margins') else 'constrained')
+    if style.get('margins'):
+        figure.subplots_adjust(**style['margins'])
     for index, group in enumerate(groups):
         ax.errorbar(group['x'], group['y'], yerr=group['error'] or None, color=style['colors'][index], label=group['name'],
-                    marker='o' if spec['chart'] != 'line' else None, markersize=3,
-                    linestyle='none' if spec['chart'] == 'scatter' else '-', linewidth=style['line_pt'], capsize=2)
+                    marker=style.get('markers', [style.get('marker', 'o')] * len(groups))[index] if spec['chart'] != 'line' else None,
+                    markersize=style.get('marker_size_pt', 3),
+                    linestyle='none' if spec['chart'] == 'scatter' else style.get('linestyle', '-'),
+                    linewidth=style['line_pt'], capsize=style.get('capsize_pt', 2))
     ax.set(xlabel=spec['labels']['x'], ylabel=spec['labels']['y'])
     for axis in ('x', 'y'):
         if axis + 'lim' in style:
             getattr(ax, 'set_' + axis + 'lim')(style[axis + 'lim'])
-    if len(groups) > 1:
-        ax.legend(frameon=False, fontsize=style['font_pt'])
-    ax.spines[['top', 'right']].set_visible(False)
-    if draft:
-        ax.set_title('DRAFT', fontsize=style['font_pt'])
+        if axis + 'ticks' in style:
+            getattr(ax, 'set_' + axis + 'ticks')(style[axis + 'ticks'])
+    if len(groups) > 1 and style.get('legend_location', 'best') != 'none':
+        ax.legend(frameon=False, fontsize=style['font_pt'], loc=style.get('legend_location', 'best'),
+                  ncols=style.get('legend_columns', 1))
+    ax.tick_params(labelsize=style.get('tick_font_pt', style['font_pt']))
+    for name, spine in ax.spines.items():
+        spine.set_visible(name in style.get('visible_spines', ['left', 'bottom']))
+        spine.set_linewidth(style.get('axis_line_pt', .6))
     figure.savefig(out / 'figure.svg')
     figure.savefig(out / 'figure.png', dpi=300)
-    if not draft:
-        figure.savefig(out / 'figure.pdf')
+    figure.savefig(out / 'figure.pdf')
     plt.close(figure)
 
 
 def manifest(out: Path, stage: str, fingerprints: dict | None = None) -> None:
+    versions = {}
+    for name in ('matplotlib', 'numpy', 'openpyxl', 'pywin32', 'Pillow', 'contourpy', 'fonttools', 'cycler', 'kiwisolver', 'packaging', 'pyparsing', 'python-dateutil', 'six', 'et_xmlfile'):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            pass
     write_json(out / 'manifest.json', {'stage': stage, 'created_at': datetime.now(timezone.utc).isoformat(),
                'fingerprints': fingerprints, 'visual_review': 'pending',
+               'runtime': {'python': sys.version, 'platform': sys.platform, 'packages': versions},
                'files': [{'name': path.name, 'bytes': path.stat().st_size, 'sha256': digest(path)}
                          for path in sorted(out.iterdir()) if path.is_file()]})
 
@@ -324,7 +424,8 @@ def export_svg(source: Path, out: Path, binary: str, dpi: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('doctor')
+    doctor = commands.add_parser('doctor')
+    doctor.add_argument('--inkscape')
     inspect = commands.add_parser('inspect')
     inspect.add_argument('data', type=Path)
     inspect.add_argument('--sheet')
@@ -342,20 +443,24 @@ def main() -> None:
     export = commands.add_parser('export')
     export.add_argument('svg', type=Path)
     export.add_argument('--out', type=Path, required=True)
-    export.add_argument('--inkscape', default=r'D:\Software\Inkscape\bin\inkscape.com')
+    export.add_argument('--inkscape')
     export.add_argument('--dpi', type=int, default=300)
     args = parser.parse_args()
     if args.command == 'doctor':
-        binary = shutil.which('inkscape') or r'D:\Software\Inkscape\bin\inkscape.com'
         report = {'python': sys.executable, 'modules': {name: bool(importlib.util.find_spec(name)) for name in ('matplotlib', 'openpyxl', 'win32com')}}
-        if Path(binary).is_file():
+        try:
+            binary = resolve_inkscape(args.inkscape)
+            report['inkscape_path'] = binary
             report['inkscape'] = subprocess.check_output([binary, '--version'], text=True, timeout=20).strip()
+        except (FileNotFoundError, subprocess.SubprocessError, OSError) as error:
+            report['inkscape'] = None
+            report['inkscape_note'] = str(error)
         if sys.platform == 'win32':
             import winreg
             try:
                 with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r'Origin.Application\CLSID') as key:
                     report['origin_com_clsid'] = winreg.QueryValue(key, None)
-            except FileNotFoundError:
+            except OSError:
                 report['origin_com_clsid'] = None
         print(json.dumps(report, ensure_ascii=False, indent=2))
     elif args.command == 'inspect':
@@ -364,22 +469,24 @@ def main() -> None:
                           'rows': len(rows), 'missing_by_column': {name: sum(row[index] is None or row[index] == '' for row in rows) for index, name in enumerate(columns)}}, ensure_ascii=False, indent=2))
     elif args.command == 'approve':
         _, _, fingerprints = load_spec(args.spec)
-        draft_manifest = read_json(args.draft / 'manifest.json')
-        if draft_manifest.get('stage') != 'draft' or draft_manifest.get('fingerprints') != fingerprints:
-            raise ValueError('草稿不对应当前配置和数据。')
-        for file in draft_manifest['files']:
-            if digest(args.draft / file['name']) != file['sha256']:
-                raise ValueError('草稿文件已变化，请重新生成草稿。')
+        validate_draft(args.draft, fingerprints)
         if not args.message.strip():
             raise ValueError('确认说明不能为空。')
-        write_json(args.out, {'fingerprints': fingerprints, 'draft_manifest_sha256': digest(args.draft / 'manifest.json'),
+        draft_manifest_path = (args.draft / 'manifest.json').resolve()
+        try:
+            saved_path = os.path.relpath(draft_manifest_path, args.out.resolve().parent)
+        except ValueError:
+            saved_path = str(draft_manifest_path)
+        write_json(args.out, {'fingerprints': fingerprints, 'draft_manifest_sha256': digest(draft_manifest_path),
+                            'draft_manifest_path': saved_path,
                             'author_confirmation': args.message, 'confirmed_at': datetime.now(timezone.utc).isoformat()})
         print(str(args.out.resolve()))
     elif args.command == 'export':
         if args.dpi < 72 or args.dpi > 2400:
             raise ValueError('DPI 需在 72–2400 之间。')
+        binary = resolve_inkscape(args.inkscape)
         out = new_directory(args.out)
-        export_svg(args.svg, out, args.inkscape, args.dpi)
+        export_svg(args.svg, out, binary, args.dpi)
         manifest(out, 'inkscape-export', {'svg_input_sha256': digest(args.svg)})
         print(str(out))
     else:
@@ -390,6 +497,15 @@ def main() -> None:
         local_source = out / ('input-data' + source.suffix.lower())
         shutil.copyfile(source, local_source)
         snapshot['data']['path'] = local_source.name
+        if spec.get('code_dependencies'):
+            dependency_dir = out / 'code-dependencies'
+            dependency_dir.mkdir()
+            snapshot['code_dependencies'] = []
+            for index, name in enumerate(spec['code_dependencies']):
+                original = (args.spec.resolve().parent / name).resolve()
+                target = dependency_dir / f'{index + 1:03d}-{original.name}'
+                shutil.copyfile(original, target)
+                snapshot['code_dependencies'].append(target.relative_to(out).as_posix())
         if not spec['references'].get('custom'):
             reference_source = (args.spec.resolve().parent / spec['references']['candidates_file']).resolve()
             shutil.copyfile(reference_source, out / 'reference-figures.json')

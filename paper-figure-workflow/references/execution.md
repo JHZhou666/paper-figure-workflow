@@ -3,8 +3,8 @@
 脚本帮助：
 
 ```powershell
-& 'D:\Software\Python\python.exe' scripts/figure_workflow.py --help
-& 'D:\Software\Python\python.exe' scripts/figure_workflow.py doctor
+python scripts/figure_workflow.py --help
+python scripts/figure_workflow.py doctor
 ```
 
 ## 数据
@@ -90,17 +90,38 @@ python scripts/figure_workflow.py approve figure-spec.json --draft runs/draft-00
 python scripts/figure_workflow.py python figure-spec.json --approval runs/approval-001.json --out runs/python-001
 
 # 单图导出；多面板时先由任务脚本产生完成拼版的 SVG。
-python scripts/figure_workflow.py export runs/python-001/figure.svg --out runs/delivery-001 --inkscape 'D:\Software\Inkscape\bin\inkscape.com'
+python scripts/figure_workflow.py export runs/python-001/figure.svg --out runs/delivery-001
 
 # 仅在作者另外明确要求 Origin 时使用以下替代命令。
 python scripts/figure_workflow.py origin figure-spec.json --approval runs/approval-001.json --out runs/origin-001
 ```
 
-每条命令拒绝覆盖已有输出。`approve` 将批准绑定到配置、数据、参考表和草稿文件 SHA256；它只是记录机制，不能替代真实用户授权。
+每条命令拒绝覆盖已有输出。`approve` 将批准绑定到配置、数据、参考表、当前 CLI 源码、可选 code_dependencies 及草稿文件 SHA256；正式绘图会重新核查草稿清单及各文件。旧版确认缺少代码指纹或草稿路径时须重新生成并确认。此机制不能替代真实用户授权，确认记录引用的草稿目录须保留；input-approval.json 是原确认记录的归档，不是迁移到其他位置后的自动批准。
 导出后检查 `manifest.json`；脚本记录尺寸、文本/路径/栅格对象数量，但不宣称已完成视觉审查。
 交付时提供实际执行的 Python 绘图/分析代码、数据映射、配置和依赖版本，注明工作目录、Python 可执行文件以及完整复现命令。
 内置脚本的输出目录含 `workflow-source.py`、`input-data.*` 和调整为相对路径的 `figure-spec.json`。可从该目录加载源码中的 `load_spec` 与 `python_figure` 重新渲染到新目录；这属于重现已交付图，若修改配置或数据，按新版本重新确认。
 需要额外统计分析或复杂拼版时，另保存实际执行的任务脚本，不声称通用 CLI 已实现这些统计方法或全部拼版操作。
+
+## Python 样式参数与代码依赖
+
+以下为通用 Python XY 渲染器实际支持的可选参数；数值为示例，并非期刊规范。
+
+| style 字段 | 含义 |
+|---|---|
+| marker / markers | 单一点形或按分组出现顺序指定点形列表，例如 o、s、^、D；markers 优先 |
+| marker_size_pt / capsize_pt | 点大小与误差线端帽大小，pt，允许零 |
+| linestyle | -、--、-.、:、none；散点图仍不连线 |
+| legend_location / legend_columns | 例如 upper right、lower left、none，以及正整数列数 |
+| tick_font_pt / axis_line_pt | 刻度字号及轴线宽度，pt |
+| xticks / yticks | 严格递增的数值刻度；不能超出已指定的轴范围 |
+| visible_spines | 例如 ["left", "bottom"]；也可按参考图使用四边框 |
+| margins | left/right/bottom/top，0–1 比例，替代自动布局 |
+
+草稿与正式图使用相同的绘图外观；草稿状态在 manifest 中标明，不自动添加会改变布局的 DRAFT 标题。两阶段均保存 SVG、PDF、PNG。多面板间距和未支持的视觉设计仍由任务专用脚本实现；Origin 路线不承诺实现上述扩展参数。
+
+顶层 `code_dependencies` 可列出实际参与分析或绘图的脚本路径（相对于配置文件），例如 `["analysis.py", "plot-panels.py"]`。CLI 只进行哈希绑定和副本交付，不会执行或发现脚本的其他隐式依赖；须如实列出会影响结果的代码。需要复现时还应记录依赖版本。
+
+`doctor` 与 `export` 共用 Inkscape 查找规则：显式 `--inkscape` → `INKSCAPE_PATH` → PATH → 标准安装位置。配置了无效路径时立即报错；自定义安装目录应明确指定，具体命令见仓库 README。
 
 ## Origin 技术边界
 
