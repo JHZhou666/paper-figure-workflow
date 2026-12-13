@@ -1,0 +1,27 @@
+{
+  "inkscape_version": "Inkscape 1.4.4 (dcaf3e7, 2026-05-05)",
+  "dimensions": {
+    "svg_size_mm": [
+      170.00000007777777,
+      80.0000001611111
+    ],
+    "pdf_size_mm": [
+      170.0000025472222,
+      79.99999945555555
+    ],
+    "png_pixels": [
+      2008,
+      945
+    ],
+    "expected_png_pixels": [
+      2007.8740166666666,
+      944.8818916666667
+    ],
+    "dpi": 300,
+    "pdf_tolerance_mm": 0.25,
+    "png_tolerance_px": 1,
+    "passed": true
+  },
+  "visual_review": "pending",
+  "note": "尺寸一致不等于布局、字体及科学表达已通过人工检查。"
+}
