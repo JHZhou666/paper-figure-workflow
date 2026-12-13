@@ -79,13 +79,13 @@ python paper-figure-workflow/scripts/figure_workflow.py draft examples/figure-sp
 
 ![合成数据技术示例](examples/preview.png)
 
-还提供一套 [Nature 主刊参考设计示例](examples/cns-reference/README.md)：包含实际论文与图号、逐项设计拆解、合成计数、可执行源码及 SVG/PDF/PNG。原图仅链接来源，全部示例计数均为合成数据。重建命令：
+另提供与作者研究无关的 [UCI Iris 公开数据示例](examples/iris/README.md)：150条植物记录，许可为 CC BY 4.0，附来源、署名、原始副本和数据哈希。复现命令：
 
 ```sh
-python -B examples/cns-reference/render.py --out runs/cns-example
+python -B examples/iris/render.py --out runs/iris-example
 ```
 
-![Nature 参考设计的合成数据示例](examples/cns-reference/preview.png)
+![UCI Iris 公开数据示例](examples/iris/preview.png)
 
 **只有实际查看并确认草稿后，才执行下面的确认与正式绘图命令。** 示例中的确认文字须替换为真实确认内容，CLI 本身无法验证输入者身份。
 
@@ -116,10 +116,10 @@ python -B -m unittest discover -s tests -v
 
 测试只使用合成数据，在 `validation-runs/` 下保留独立运行目录，不删除文件、不联网、不启动 Origin。覆盖代码/数据变动后的确认失效、草稿篡改、路径查找、字体字形、导出尺寸及基本渲染。Inkscape 实际导出需另行安装后验证。
 
-已提供 [.github/workflows/tests.yml](.github/workflows/tests.yml)，在 push、pull request 或手动触发时，对 Windows/Ubuntu、Python 3.10/3.12 运行上述测试并绘制 Nature 参考示例。工作流仅申请仓库读取权限，不部署、不发布。上传配置后应查看仓库 Actions 页的实际结果；配置存在不代表云端测试已经通过。本次本地验证为 Windows/Python 3.12，macOS 尚未实测；CI 不覆盖 Origin 和 Inkscape 真正导出。
+已提供 [.github/workflows/tests.yml](.github/workflows/tests.yml)，在 push、pull request 或手动触发时，对 Windows/Ubuntu、Python 3.10/3.12 运行上述测试并绘制 UCI Iris 公开数据示例。工作流仅申请仓库读取权限，不部署、不发布。上传配置后应查看仓库 Actions 页的实际结果；配置存在不代表云端测试已经通过。本次本地验证为 Windows/Python 3.12，macOS 尚未实测；CI 不覆盖 Origin 和 Inkscape 真正导出。
 
 网页上传时请确认根目录的 `.gitignore` 以及 `.github/workflows/tests.yml` 均已上传；只上传普通可见目录可能漏掉以点开头的项目。
 
 ## 开源与数据
 
-本仓库采用 [MIT 许可证](LICENSE)。论文参考来源的许可独立于本项目；引用链接不代表获得原图再版授权。公开示例使用合成数据，不包含作者的真实研究数据或本机授权信息。提交前自行核对待上传文件，运行结果默认由 `.gitignore` 排除。
+本仓库采用 [MIT 许可证](LICENSE)。论文参考来源的许可独立于本项目；引用链接不代表获得原图再版授权。公开示例仅采用许可明确的公共数据或独立构造的技术数据，来源和许可分别标明。作者任务中的数据、衍生计数、模型结果、阈值、图形方案、脚本和截图，未经作者对具体公开内容明确同意，不得用于开源示例；改名或标为“合成”不能代替授权。提交前自行核对待上传文件，运行结果默认由 `.gitignore` 排除。
