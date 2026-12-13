@@ -22,4 +22,6 @@ python -B examples/iris/render.py --out runs/iris-inkscape --inkscape "Inkscape�
 
 输出包含 Python 源码、输入副本、来源许可、SVG/PDF/PNG、数据/字体/尺寸检查和执行清单；`delivery/` 为 Inkscape 导出。已有目录不会被覆盖或清理。
 
+跨系统检出可能在 LF 与 CRLF 换行之间转换。绘图前的 SHA256 检查只将 CRLF 统一为 LF，保留其余所有字节、记录顺序及数值检查；来源清单同时保留下载时的原始字节哈希与换行归一化哈希。
+
 这是一套公开数据与复现的维护示例，没有声明它来自某张 CNS 图，也不代表作者任务已经确认。真实论文任务仍按 Skill 执行研究领域询问、分析方案同意、参考图选择和真实数据草稿确认。

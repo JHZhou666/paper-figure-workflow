@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import importlib.util
 from pathlib import Path
 import shutil
@@ -22,6 +23,11 @@ helper = importlib.util.module_from_spec(module_spec)
 module_spec.loader.exec_module(helper)
 
 
+def lf_digest(path: Path) -> str:
+    """Ignore only Git's CRLF/LF conversion; preserve all other file bytes."""
+    return hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
 def render(out: Path, inkscape: str | None = None) -> None:
     import matplotlib
     matplotlib.use('Agg')
@@ -29,9 +35,9 @@ def render(out: Path, inkscape: str | None = None) -> None:
     from matplotlib.lines import Line2D
 
     source = helper.read_json(HERE / 'data-source.json')
-    if helper.digest(HERE / 'iris.csv') != source['csv_sha256']:
+    if lf_digest(HERE / 'iris.csv') != source['csv_lf_sha256']:
         raise ValueError('公开数据副本已变化，请核对来源或重新记录变更。')
-    if helper.digest(HERE / 'bezdekIris.data') != source['source_sha256']:
+    if lf_digest(HERE / 'bezdekIris.data') != source['source_lf_sha256']:
         raise ValueError('UCI 原始文件副本已变化。')
     with (HERE / 'iris.csv').open(encoding='utf-8', newline='') as stream:
         rows = list(csv.DictReader(stream))
